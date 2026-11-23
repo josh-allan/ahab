@@ -25,6 +25,7 @@
 - Explicit files (`ahab start <file>`) take their context from `--context`, then the catalogue, then docker's current context
 - `update` = `pull --ignore-buildable`, `build --pull`, `up -d`; the `up -d` step is what makes a reboot come back on the new image
 - At most 4 stacks run concurrently; per-stack errors are joined with `errors.Join`
+- Action steps run compose with `--progress plain --ansi never`; bulk output is line-prefixed with the stack name (compose file's directory) so concurrent stacks stay readable
 
 ## Commands Exposed
 

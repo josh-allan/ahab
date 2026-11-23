@@ -21,6 +21,12 @@ type Stack struct {
 	File    string
 }
 
+// Name is the compose file's directory name, which compose also uses as the
+// default project name.
+func (s Stack) Name() string {
+	return filepath.Base(filepath.Dir(s.File))
+}
+
 // readCatalogue parses dir/.ahabstacks: one "<context> <compose file>" per
 // line, relative paths resolved against dir. A listed file that does not
 // exist is an error, so path drift fails loudly.

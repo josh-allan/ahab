@@ -2,6 +2,7 @@
 package ahab
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,10 +55,18 @@ func ComposeArgs(s Stack, args ...string) []string {
 	return append(out, args...)
 }
 
+// stepArgs returns the docker argv for one action step. Plain progress stops
+// compose redrawing the terminal with cursor movement, which garbles output
+// when several stacks share it.
+func stepArgs(s Stack, step []string) []string {
+	args := append([]string{"--progress", "plain", "--ansi", "never"}, step...)
+	return ComposeArgs(s, args...)
+}
+
 // RunOn runs a's steps on s in order, stopping at the first failure.
 func (a Action) RunOn(ctx context.Context, stdout, stderr io.Writer, s Stack) error {
 	for _, step := range a.Steps {
-		argv := ComposeArgs(s, step...)
+		argv := stepArgs(s, step)
 		if _, err := fmt.Fprintf(stdout, "Running: docker %s\n", strings.Join(argv, " ")); err != nil {
 			return err
 		}
@@ -84,6 +93,11 @@ func Run(a Action, files []string, contextFlag string) error {
 	}
 
 	fmt.Printf("Running %s on %d stack(s)...\n", a.Name, len(stacks))
+	width := 0
+	for _, s := range stacks {
+		width = max(width, len(s.Name()))
+	}
+	var termMu sync.Mutex // serialises lines from every stack onto the terminal
 	sem := make(chan struct{}, maxConcurrentCommands)
 	errs := make([]error, len(stacks))
 	var wg sync.WaitGroup
@@ -93,11 +107,59 @@ func Run(a Action, files []string, contextFlag string) error {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			errs[i] = a.RunOn(context.Background(), os.Stdout, os.Stderr, s)
+			prefix := fmt.Sprintf("%-*s | ", width, s.Name())
+			stdout := &lineWriter{mu: &termMu, w: os.Stdout, prefix: prefix}
+			stderr := &lineWriter{mu: &termMu, w: os.Stderr, prefix: prefix}
+			errs[i] = errors.Join(
+				a.RunOn(context.Background(), stdout, stderr, s),
+				stdout.Flush(),
+				stderr.Flush(),
+			)
 		}()
 	}
 	wg.Wait()
 	return errors.Join(errs...)
+}
+
+// lineWriter prefixes each line and writes it whole, so concurrent stacks
+// interleave by line instead of tearing each other's output mid-line.
+// A single lineWriter is not safe for concurrent use.
+type lineWriter struct {
+	mu     *sync.Mutex // shared by every lineWriter writing to the same terminal
+	w      io.Writer
+	prefix string
+	buf    []byte // partial line awaiting its newline
+}
+
+func (l *lineWriter) Write(p []byte) (int, error) {
+	l.buf = append(l.buf, p...)
+	for {
+		i := bytes.IndexByte(l.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		if err := l.emit(l.buf[:i+1]); err != nil {
+			return 0, err
+		}
+		l.buf = l.buf[i+1:]
+	}
+}
+
+// Flush writes any trailing partial line, terminated with a newline.
+func (l *lineWriter) Flush() error {
+	if len(l.buf) == 0 {
+		return nil
+	}
+	line := append(l.buf, '\n')
+	l.buf = nil
+	return l.emit(line)
+}
+
+func (l *lineWriter) emit(line []byte) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, err := fmt.Fprintf(l.w, "%s%s", l.prefix, line)
+	return err
 }
 
 // List prints each catalogued stack with its context.

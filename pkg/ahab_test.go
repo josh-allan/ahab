@@ -2,6 +2,8 @@ package ahab
 
 import (
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -62,6 +64,39 @@ func TestUpdateRecreatesAfterPull(t *testing.T) {
 	want := [][]string{{"pull", "--ignore-buildable"}, {"build", "--pull"}, {"up", "-d"}}
 	if !reflect.DeepEqual(Update.Steps, want) {
 		t.Errorf("Update.Steps = %q, want %q", Update.Steps, want)
+	}
+}
+
+func TestStepArgsForcesPlainProgress(t *testing.T) {
+	got := stepArgs(Stack{Context: "nas", File: "/d/x.yaml"}, []string{"build", "--pull"})
+	want := []string{"--context", "nas", "compose", "-f", "/d/x.yaml", "--progress", "plain", "--ansi", "never", "build", "--pull"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stepArgs = %q, want %q", got, want)
+	}
+}
+
+func TestStackName(t *testing.T) {
+	if got := (Stack{File: "/d/jellyfin/compose.yaml"}).Name(); got != "jellyfin" {
+		t.Errorf("Name() = %q, want %q", got, "jellyfin")
+	}
+}
+
+func TestLineWriterPrefixesWholeLines(t *testing.T) {
+	var out strings.Builder
+	w := &lineWriter{mu: &sync.Mutex{}, w: &out, prefix: "[x] "}
+	for _, chunk := range []string{"a\nb", "c\n", "d"} {
+		if _, err := w.Write([]byte(chunk)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := out.String(), "[x] a\n[x] bc\n"; got != want {
+		t.Errorf("before Flush = %q, want %q", got, want)
+	}
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "[x] a\n[x] bc\n[x] d\n"; got != want {
+		t.Errorf("after Flush = %q, want %q", got, want)
 	}
 }
 
