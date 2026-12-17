@@ -13,7 +13,9 @@ set -Ux DOCKER_DIR /path/to/compose/root
 
 Bulk commands act only on the stacks listed in `$DOCKER_DIR/.ahabstacks`, one
 `<docker context> <compose file>` per line (paths relative to `DOCKER_DIR`, `#` comments).
-`ahab snapshot` writes it from the running stacks. A listed file that does not exist is an error.
+`ahab start <file>` adds a stack once it starts, and `ahab down <file>` removes it, so the list
+follows what you run. `ahab snapshot` rebuilds it from the running stacks, for repairs. A listed
+file that does not exist is an error. Commit it with the compose files, so every checkout agrees.
 
 ```
 rootless byteandbuild.org/caddy/compose.yaml
@@ -24,7 +26,7 @@ default  byteandbuild.org/homeassistant/compose.yaml
 
 | Command | Does |
 |---|---|
-| `ahab update` | `pull --ignore-buildable`, `build --pull`, `up -d` |
+| `ahab update` | `pull --ignore-buildable`, `build --pull`, `up -d`; then warns about stacks running outside the catalogue, and catalogued stacks that are not running |
 | `ahab start` / `stop` / `restart` / `down` | the matching compose command |
 | `ahab snapshot` | regenerate `.ahabstacks` from what is running in every context |
 | `ahab list` | print the catalogue |

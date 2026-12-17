@@ -21,6 +21,7 @@
 ## Key Behavior
 
 - `DOCKER_DIR` must point at the compose root; `.ahabstacks` lives there
+- `start <file>` adds succeeded stacks to `.ahabstacks` (naming docker's current context when none is given) and `down <file>` removes them (`pkg/keep.go`); a bulk `update` prints drift against running stacks as warnings
 - Bulk commands act only on `.ahabstacks`; a missing catalogue or a listed file that does not exist is an error (fail closed)
 - Explicit files (`ahab start <file>`) take their context from `--context`, then the catalogue, then docker's current context
 - `update` = `pull --ignore-buildable`, `build --pull`, `up -d`; the `up -d` step is what makes a reboot come back on the new image
