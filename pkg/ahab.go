@@ -118,7 +118,40 @@ func Run(a Action, files []string, contextFlag string) error {
 		}()
 	}
 	wg.Wait()
-	return errors.Join(errs...)
+	return errors.Join(append(errs, keepCatalogue(dir, a, files, stacks, errs))...)
+}
+
+// keepCatalogue makes `start <file>` add the file to the catalogue and
+// `down <file>` remove it, for the stacks that succeeded, and makes a bulk
+// update report stacks running outside the catalogue. A failed drift check
+// is printed, not returned: the update itself went through.
+func keepCatalogue(dir string, a Action, files []string, stacks []Stack, errs []error) error {
+	var done []Stack
+	for i, s := range stacks {
+		if errs[i] == nil {
+			done = append(done, s)
+		}
+	}
+	switch {
+	case len(files) > 0 && a.Name == Start.Name && len(done) > 0:
+		named, err := withContext(done)
+		if err != nil {
+			return fmt.Errorf("adding to %s: %w", catalogueFile, err)
+		}
+		if err := remember(dir, named); err != nil {
+			return fmt.Errorf("adding to %s: %w", catalogueFile, err)
+		}
+		fmt.Printf("%s now lists %d started stack(s)\n", catalogueFile, len(named))
+	case len(files) > 0 && a.Name == Down.Name && len(done) > 0:
+		if err := forget(dir, done); err != nil && !errors.Is(err, ErrNoCatalogue) {
+			return fmt.Errorf("removing from %s: %w", catalogueFile, err)
+		}
+	case len(files) == 0 && a.Name == Update.Name:
+		if err := reportDrift(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "could not compare running stacks with %s: %v\n", catalogueFile, err)
+		}
+	}
+	return nil
 }
 
 // lineWriter prefixes each line and writes it whole, so concurrent stacks
